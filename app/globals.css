@@ -6,12 +6,19 @@
   color-scheme: dark;
 }
 
+html, body {
+  min-height: 100%;
+}
+
 body {
-  @apply bg-background text-foreground antialiased;
-  background-image: radial-gradient(circle at top, rgba(17,211,255,.08), transparent 28%), linear-gradient(180deg, rgba(5,8,22,1) 0%, rgba(3,6,16,1) 100%);
+  @apply bg-[#020611] text-white antialiased;
+  background-image:
+    radial-gradient(circle at 20% 0%, rgba(32, 170, 255, 0.18), transparent 30%),
+    radial-gradient(circle at 80% 10%, rgba(255, 61, 88, 0.12), transparent 28%),
+    linear-gradient(180deg, #030712 0%, #020611 100%);
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #1c2940 #050816;
+  scrollbar-color: rgba(91, 246, 255, 0.35) rgba(8, 17, 31, 0.8);
 }

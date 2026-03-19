@@ -7,10 +7,12 @@ import { useSavesStore } from '@/lib/store/saves-store';
 
 export default function GamesPage() {
   const hydrate = useSavesStore((state) => state.hydrate);
-  useEffect(() => { hydrate(); }, [hydrate]);
+  useEffect(() => {
+    hydrate();
+  }, [hydrate]);
 
   return (
-    <AppShell title="股票池 / 游戏列表" subtitle="管理所有本地存档，继续你的情绪操盘实验。">
+    <AppShell title="最近战绩 / 本地存档" subtitle="所有战绩仅保存在浏览器 localStorage，方便继续挑战、复盘节目效果和做短视频素材。">
       <SaveList />
     </AppShell>
   );

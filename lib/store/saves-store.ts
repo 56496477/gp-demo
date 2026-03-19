@@ -1,10 +1,8 @@
 'use client';
 
 import { create } from 'zustand';
+import { STORAGE_KEYS } from '@/lib/config';
 import { GameSession } from '@/lib/types';
-
-const STORAGE_KEY = 'market-vibe-saves';
-const RECENT_KEY = 'market-vibe-recent-symbols';
 
 interface SavesState {
   saves: GameSession[];
@@ -20,27 +18,25 @@ export const useSavesStore = create<SavesState>((set, get) => ({
   recentSymbols: [],
   hydrate: () => {
     if (typeof window === 'undefined') return;
-    const saves = localStorage.getItem(STORAGE_KEY);
-    const recentSymbols = localStorage.getItem(RECENT_KEY);
     set({
-      saves: saves ? JSON.parse(saves) : [],
-      recentSymbols: recentSymbols ? JSON.parse(recentSymbols) : [],
+      saves: JSON.parse(localStorage.getItem(STORAGE_KEYS.saves) ?? '[]'),
+      recentSymbols: JSON.parse(localStorage.getItem(STORAGE_KEYS.recents) ?? '[]'),
     });
   },
   upsert: (game) => {
-    const saves = [game, ...get().saves.filter((item) => item.id !== game.id)];
+    const saves = [game, ...get().saves.filter((item) => item.id !== game.id)].slice(0, 12);
     set({ saves });
-    if (typeof window !== 'undefined') localStorage.setItem(STORAGE_KEY, JSON.stringify(saves));
+    if (typeof window !== 'undefined') localStorage.setItem(STORAGE_KEYS.saves, JSON.stringify(saves));
     get().rememberSymbol(game.symbol);
   },
   remove: (id) => {
     const saves = get().saves.filter((item) => item.id !== id);
     set({ saves });
-    if (typeof window !== 'undefined') localStorage.setItem(STORAGE_KEY, JSON.stringify(saves));
+    if (typeof window !== 'undefined') localStorage.setItem(STORAGE_KEYS.saves, JSON.stringify(saves));
   },
   rememberSymbol: (symbol) => {
     const recentSymbols = [symbol, ...get().recentSymbols.filter((item) => item !== symbol)].slice(0, 6);
     set({ recentSymbols });
-    if (typeof window !== 'undefined') localStorage.setItem(RECENT_KEY, JSON.stringify(recentSymbols));
+    if (typeof window !== 'undefined') localStorage.setItem(STORAGE_KEYS.recents, JSON.stringify(recentSymbols));
   },
 }));

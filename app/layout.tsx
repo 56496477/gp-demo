@@ -2,8 +2,8 @@ import './globals.css';
 import { ReactNode } from 'react';
 
 export const metadata = {
-  title: 'Market Vibe Simulator',
-  description: '暗黑交易终端风格的市场情绪博弈模拟器',
+  title: 'A股妖王模拟器',
+  description: '基于真实 A 股开局价格的市场情绪模拟游戏，不提供投资建议。',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
