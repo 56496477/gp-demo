@@ -1,149 +1,234 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { ReactNode, useMemo, useState } from 'react';
+import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { ACTION_SPECS, PHASES } from '@/lib/config';
+import { useGameStore } from '@/lib/store/game-store';
+import { useQuoteStore } from '@/lib/store/quote-store';
+import { formatCurrency, formatPercent } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
-import { formatCurrency } from '@/lib/utils';
-import { useGameStore } from '@/lib/store/game-store';
+import { cn } from '@/lib/utils';
 
-const moodTone: Record<string, string> = {
-  '恐慌': 'border-danger text-danger',
-  '谨慎': 'border-gold text-gold',
-  '中性': 'border-accent text-accent',
-  'FOMO': 'border-primary text-primary',
+const toneMap = {
+  positive: 'border-rose-500/40 text-rose-300',
+  negative: 'border-emerald-500/40 text-emerald-300',
+  neutral: 'border-slate-600 text-slate-300',
+  warning: 'border-amber-500/40 text-amber-300',
 };
 
 export function GameDashboard() {
-  const [qty, setQty] = useState('100');
+  const [historyRange, setHistoryRange] = useState<'5D' | '20D'>('5D');
   const game = useGameStore((state) => state.currentGame);
-  const performAction = useGameStore((state) => state.performAction);
-  const endTurn = useGameStore((state) => state.endTurn);
-  const updateTuning = useGameStore((state) => state.updateTuning);
+  const useAction = useGameStore((state) => state.useAction);
+  const nextTurn = useGameStore((state) => state.nextTurn);
   const tuning = useGameStore((state) => state.tuning);
+  const updateTuning = useGameStore((state) => state.updateTuning);
+  const { history5d, history20d } = useQuoteStore();
 
-  const pnl = useMemo(() => !game ? 0 : game.player.netWorth - 100000, [game]);
+  const combinedChart = useMemo(() => {
+    if (!game) return [];
+    const reference = historyRange === '5D' ? history5d : history20d;
+    return game.history.map((point, index) => ({
+      ...point,
+      refPrice: reference[index]?.price,
+    }));
+  }, [game, history5d, history20d, historyRange]);
+
   if (!game) return null;
+  const tailMode = game.marketState.currentPhase === '尾盘决战';
+  const openDiff = ((game.marketState.currentPrice - game.quoteSnapshot.price) / game.quoteSnapshot.price) * 100;
 
   return (
-    <div className="space-y-4">
-      <Card className="p-4">
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          <Badge>{game.symbol}</Badge>
-          <span className="text-xl font-semibold">{formatCurrency(game.market.currentPrice)}</span>
-          <Badge className={pnl >= 0 ? 'border-primary text-primary' : 'border-danger text-danger'}>净值 {formatCurrency(game.player.netWorth)}</Badge>
-          <Badge className="border-gold text-gold">模式：{game.mode === 'sandbox' ? '沙盒' : '目标净值'}</Badge>
-          <Badge className={moodTone[game.market.retailMood]}>{game.market.retailMood}</Badge>
+    <div className={cn('space-y-4', tailMode && 'animate-pulse')}>
+      <Card className={cn('border-white/10 bg-[#07111f]/90 p-4', tailMode && 'border-rose-500/30 bg-[#18070b]/90')}>
+        <div className="flex flex-wrap items-center gap-3">
+          <Badge>{game.name}</Badge>
+          <Badge className="border-white/10 text-slate-300">{game.symbol}</Badge>
+          <span className="text-3xl font-black text-white">{formatCurrency(game.marketState.currentPrice)}</span>
+          <Badge className={openDiff >= 0 ? 'border-rose-500/40 text-rose-300' : 'border-emerald-500/40 text-emerald-300'}>{formatPercent(openDiff)}</Badge>
+          <Badge className="border-cyan-400/40 text-cyan-300">{game.marketState.currentPhase}</Badge>
+          <Badge className="border-amber-400/40 text-amber-300">尾盘倒计时 {game.marketState.countdown}</Badge>
+          <div className="ml-auto text-right">
+            <p className="text-xs text-slate-400">真实开局价 {formatCurrency(game.quoteSnapshot.price)} · {game.quoteSnapshot.date} {game.quoteSnapshot.time}</p>
+            <p className="text-sm font-semibold text-rose-300">{game.marketState.heat > 85 ? '全场热度第一' : game.marketState.regulation > 80 ? '监管高压预警' : '情绪仍在博弈中'}</p>
+          </div>
         </div>
       </Card>
 
-      <div className="grid gap-4 xl:grid-cols-[280px_1fr_320px]">
+      <div className="grid gap-4 xl:grid-cols-[280px_minmax(0,1fr)_340px]">
         <div className="space-y-4">
-          <Card className="p-4">
-            <h3 className="mb-3 text-sm font-semibold text-muted">股票基础信息</h3>
-            <div className="space-y-2 text-sm">
-              <p>{game.stockName}</p>
-              <p>回合 {game.market.turn} / {game.maxTurns}</p>
-              <p>开局参考价：{formatCurrency(game.startingPrice)}</p>
-              {game.targetNetWorth ? <p>目标净值：{formatCurrency(game.targetNetWorth)}</p> : null}
-            </div>
-          </Card>
-          <Card className="p-4">
-            <h3 className="mb-3 text-sm font-semibold text-muted">玩家账户</h3>
-            <div className="grid gap-3 text-sm">
-              <Metric label="现金" value={formatCurrency(game.player.cash)} />
-              <Metric label="持仓" value={`${game.player.position} 股`} />
-              <Metric label="平均成本" value={formatCurrency(game.player.averageCost)} />
-              <Metric label="玩家净值" value={formatCurrency(game.player.netWorth)} strong />
-              <Metric label="影响力" value={`${game.player.influence.toFixed(0)} / 100`} />
-              <Metric label="注资次数" value={`${game.player.injectionsUsed}`} />
-            </div>
-            <div className="mt-4 space-y-3">
-              <div><div className="mb-1 flex justify-between text-xs text-muted"><span>监管风险</span><span>{game.market.regulatoryRisk.toFixed(0)}%</span></div><Progress value={game.market.regulatoryRisk} indicatorClassName="bg-danger" /></div>
-              <div><div className="mb-1 flex justify-between text-xs text-muted"><span>市场热度</span><span>{game.market.heat.toFixed(0)}%</span></div><Progress value={game.market.heat} indicatorClassName="bg-primary" /></div>
-            </div>
-          </Card>
+          <Panel title="股票信息">
+            <Metric label="市场" value={`${game.exchange} · ${game.market}`} />
+            <Metric label="当前阶段" value={game.marketState.currentPhase} />
+            <Metric label="当前回合" value={`${game.marketState.currentTurn} / 20`} />
+            <Metric label="强势度 / 连板感" value={`${game.marketState.strength.toFixed(0)} / 100`} />
+          </Panel>
+          <Panel title="玩家账户卡片">
+            <Metric label="现金" value={formatCurrency(game.player.cash)} />
+            <Metric label="持仓" value={`${game.player.position} 股`} />
+            <Metric label="平均成本" value={formatCurrency(game.player.averageCost)} />
+            <Metric label="玩家净值" value={formatCurrency(game.player.netWorth)} highlight />
+            <Metric label="影响力" value={`${game.player.influence.toFixed(0)}`} />
+            <Metric label="节目效果值" value={`${game.player.spectacle.toFixed(0)}`} highlight />
+            <Metric label="连击" value={`${game.player.combo} / 最高 ${game.player.highestCombo}`} />
+          </Panel>
+          <Panel title="监管与情绪">
+            <Bar label="监管关注值" value={game.marketState.regulation} className="bg-amber-400" />
+            <Bar label="市场热度" value={game.marketState.heat} className="bg-rose-500" />
+            <Bar label="恐慌值" value={game.marketState.panic} className="bg-emerald-400" />
+            <Bar label="跟风盘强度" value={game.marketState.followStrength} className="bg-cyan-400" />
+            <Metric label="散户情绪" value={game.marketState.retailMood} />
+          </Panel>
         </div>
 
         <div className="space-y-4">
-          <Card className="p-4">
-            <div className="mb-3 flex items-center justify-between">
+          <Card className="border-white/10 bg-[#07111f]/85 p-4">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-lg font-semibold">市场主图表</h3>
-                <p className="text-sm text-muted">价格、净值、热度与风险随回合变化</p>
+                <h3 className="text-xl font-black">市场主图</h3>
+                <p className="text-sm text-slate-400">中间大图表：价格曲线 + 情绪指标 + 历史参考</p>
               </div>
-              <Badge className="border-accent text-accent">图表焦点区域</Badge>
+              <div className="flex gap-2">
+                <Button className={historyRange === '5D' ? 'border-cyan-400/50 text-cyan-300' : ''} onClick={() => setHistoryRange('5D')}>近5日参考</Button>
+                <Button className={historyRange === '20D' ? 'border-cyan-400/50 text-cyan-300' : ''} onClick={() => setHistoryRange('20D')}>近20日参考</Button>
+              </div>
             </div>
             <div className="h-[420px] w-full">
               <ResponsiveContainer>
-                <LineChart data={game.history}>
-                  <XAxis dataKey="turn" stroke="#8aa0bf" />
-                  <YAxis yAxisId="left" stroke="#8aa0bf" />
-                  <YAxis yAxisId="right" orientation="right" stroke="#8aa0bf" />
-                  <Tooltip contentStyle={{ background: '#08111d', border: '1px solid #1c2940' }} />
-                  <Line yAxisId="left" type="monotone" dataKey="price" stroke="#32ff87" strokeWidth={2.5} dot={false} />
-                  <Line yAxisId="left" type="monotone" dataKey="netWorth" stroke="#f9c74f" strokeWidth={2} dot={false} />
-                  <Line yAxisId="right" type="monotone" dataKey="heat" stroke="#11d3ff" strokeWidth={1.5} dot={false} />
-                  <Line yAxisId="right" type="monotone" dataKey="risk" stroke="#ff5d73" strokeWidth={1.5} dot={false} />
+                <LineChart data={combinedChart}>
+                  <CartesianGrid stroke="rgba(148,163,184,0.12)" strokeDasharray="3 3" />
+                  <XAxis dataKey="timeLabel" stroke="#94a3b8" />
+                  <YAxis yAxisId="left" stroke="#94a3b8" />
+                  <YAxis yAxisId="right" orientation="right" stroke="#94a3b8" />
+                  <Tooltip contentStyle={{ background: '#030712', border: '1px solid rgba(148,163,184,0.2)' }} />
+                  <Legend />
+                  <Line yAxisId="left" dataKey="price" name="游戏价格" stroke="#f43f5e" strokeWidth={3} dot={false} />
+                  <Line yAxisId="left" dataKey="refPrice" name="背景参考" stroke="#38bdf8" strokeDasharray="4 4" dot={false} />
+                  <Line yAxisId="right" dataKey="heat" name="热度" stroke="#f59e0b" dot={false} />
+                  <Line yAxisId="right" dataKey="panic" name="恐慌" stroke="#10b981" dot={false} />
+                  <Line yAxisId="right" dataKey="followStrength" name="跟风盘" stroke="#22d3ee" dot={false} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
           </Card>
-          <Card className="p-4">
-            <h3 className="mb-3 text-sm font-semibold text-muted">最近事件流</h3>
-            <div className="max-h-[280px] space-y-3 overflow-auto pr-2">
-              {game.events.slice(0, 8).map((event) => (
-                <div key={event.id} className="rounded-xl border border-border bg-background/70 p-3">
-                  <div className="mb-1 flex items-center justify-between text-sm"><strong>{event.title}</strong><span className="text-muted">T{event.turn}</span></div>
-                  <p className="text-sm text-muted">{event.description}</p>
+
+          <Card className="border-white/10 bg-[#07111f]/85 p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-lg font-bold">阶段时间轴</h3>
+              <p className="text-sm text-slate-400">尾盘阶段 UI 会更紧张、更红、更有闪烁感</p>
+            </div>
+            <div className="grid gap-2 md:grid-cols-5">
+              {PHASES.map((phase) => (
+                <div key={phase} className={cn('rounded-2xl border px-3 py-3 text-sm', game.marketState.currentPhase === phase ? 'border-rose-500/50 bg-rose-500/10 text-white' : 'border-white/10 bg-black/20 text-slate-400')}>
+                  {phase}
                 </div>
               ))}
             </div>
           </Card>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Panel title="事件流">
+              <div className="max-h-[280px] space-y-3 overflow-auto pr-1">
+                {game.events.slice(0, 8).map((event) => (
+                  <div key={event.id} className="rounded-2xl border border-white/10 bg-black/20 p-3">
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <strong>{event.title}</strong>
+                      <Badge className={toneMap[event.tone]}>{event.phase}</Badge>
+                    </div>
+                    <p className="text-sm text-slate-400">{event.description}</p>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+            <Panel title="散户弹幕流">
+              <div className="max-h-[280px] space-y-2 overflow-auto pr-1">
+                {game.barrage.map((line, index) => (
+                  <div key={`${line}-${index}`} className="rounded-full border border-cyan-400/15 bg-cyan-400/5 px-4 py-2 text-sm text-cyan-100">{line}</div>
+                ))}
+              </div>
+            </Panel>
+          </div>
         </div>
 
         <div className="space-y-4">
-          <Card className="p-4">
-            <h3 className="mb-3 text-sm font-semibold text-muted">行动面板</h3>
+          <Card className={cn('border-white/10 bg-[#07111f]/90 p-4', tailMode && 'border-rose-500/40')}>
+            <h3 className="mb-3 text-lg font-black">大动作按钮区</h3>
             <div className="space-y-3">
-              <Input type="number" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="输入股数或金额" />
-              <div className="grid grid-cols-2 gap-2">
-                <Button onClick={() => performAction('buy', Number(qty))} disabled={game.player.actionLockedTurns > 0}>买入</Button>
-                <Button onClick={() => performAction('sell', Number(qty))} disabled={game.player.actionLockedTurns > 0}>卖出</Button>
-                <Button onClick={() => performAction('injectFunds', Number(qty) || 20000)} disabled={game.player.actionLockedTurns > 0}>注入资金</Button>
-                <Button onClick={() => performAction('boostHype')} disabled={game.player.actionLockedTurns > 0}>提升热度</Button>
-                <Button onClick={() => performAction('stabilize')} disabled={game.player.actionLockedTurns > 0}>稳定市场</Button>
-                <Button onClick={() => performAction('bullishEvent')} disabled={game.player.actionLockedTurns > 0}>使用利好卡</Button>
-              </div>
-              {game.player.actionLockedTurns > 0 ? <p className="text-sm text-danger">监管冻结中：本回合只能结束回合。</p> : null}
-              <Button className="w-full border-primary text-primary" onClick={() => endTurn()}>结束回合</Button>
+              {ACTION_SPECS.map((action) => {
+                const cooldown = game.player.actionCooldowns[action.type] ?? 0;
+                return (
+                  <div key={action.type} className="rounded-2xl border border-white/10 bg-black/20 p-3">
+                    <div className="mb-2 flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-bold">{action.label}</p>
+                        <p className="text-xs leading-5 text-slate-400">{action.description}</p>
+                      </div>
+                      {cooldown > 0 ? <Badge className="border-amber-400/40 text-amber-300">冷却 {cooldown}</Badge> : null}
+                    </div>
+                    {action.danger ? <p className="mb-3 text-xs text-rose-300">危险提示：{action.danger}</p> : null}
+                    <Button disabled={cooldown > 0 || game.status !== 'active'} onClick={() => useAction(action.type)} className="w-full bg-white text-black hover:bg-slate-200">{action.label}</Button>
+                  </div>
+                );
+              })}
             </div>
+            <Button onClick={() => nextTurn()} className={cn('mt-4 w-full bg-rose-500 text-white hover:bg-rose-400', tailMode && 'animate-pulse')}>
+              推进下一回合
+            </Button>
           </Card>
-          <Card className="p-4">
-            <h3 className="mb-3 text-sm font-semibold text-muted">开发者调参面板</h3>
-            <Slider label="波动率" value={tuning.volatilityMultiplier} min={0.4} max={2} step={0.1} onChange={(value) => updateTuning({ volatilityMultiplier: value })} />
-            <Slider label="风险惩罚" value={tuning.riskPenaltyMultiplier} min={0.5} max={2} step={0.1} onChange={(value) => updateTuning({ riskPenaltyMultiplier: value })} />
-            <Slider label="热度衰减" value={tuning.hypeDecay} min={0.02} max={0.4} step={0.01} onChange={(value) => updateTuning({ hypeDecay: value })} />
-            <Slider label="情绪影响权重" value={tuning.moodWeight} min={0.4} max={2} step={0.1} onChange={(value) => updateTuning({ moodWeight: value })} />
-          </Card>
+
+          <Panel title="高潮时刻提示">
+            <div className="space-y-2">
+              <BigTip active={game.marketState.heat > 80} text="全场热度第一" />
+              <BigTip active={game.marketState.panic > 70} text="炸板了" tone="green" />
+              <BigTip active={game.marketState.strength > 75} text="回封了" />
+              <BigTip active={game.marketState.regulation > 80} text="监管来了" tone="amber" />
+            </div>
+          </Panel>
+
+          <Panel title="开发者调参面板">
+            <Slider label="波动率" value={tuning.volatility} min={0.5} max={2} step={0.05} onChange={(value) => updateTuning({ volatility: value })} />
+            <Slider label="热度权重" value={tuning.heatWeight} min={0.005} max={0.05} step={0.001} onChange={(value) => updateTuning({ heatWeight: value })} />
+            <Slider label="恐慌权重" value={tuning.panicWeight} min={0.005} max={0.05} step={0.001} onChange={(value) => updateTuning({ panicWeight: value })} />
+            <Slider label="监管惩罚" value={tuning.regulationPenalty} min={0.005} max={0.06} step={0.001} onChange={(value) => updateTuning({ regulationPenalty: value })} />
+            <Slider label="跟风盘权重" value={tuning.followerWeight} min={0.005} max={0.05} step={0.001} onChange={(value) => updateTuning({ followerWeight: value })} />
+            <Slider label="尾盘放大系数" value={tuning.tailAmplifier} min={1} max={2.2} step={0.05} onChange={(value) => updateTuning({ tailAmplifier: value })} />
+            <Slider label="事件冲击权重" value={tuning.eventImpactWeight} min={0.5} max={2} step={0.05} onChange={(value) => updateTuning({ eventImpactWeight: value })} />
+          </Panel>
         </div>
       </div>
     </div>
   );
 }
 
-function Metric({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
-  return <div className="flex items-center justify-between"><span className="text-muted">{label}</span><span className={strong ? 'text-lg font-semibold text-primary' : 'font-medium'}>{value}</span></div>;
+function Panel({ title, children }: { title: string; children: ReactNode }) {
+  return <Card className="border-white/10 bg-[#07111f]/85 p-4"><h3 className="mb-3 text-lg font-bold">{title}</h3>{children}</Card>;
+}
+
+function Metric({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
+  return <div className="flex items-center justify-between py-1.5 text-sm"><span className="text-slate-400">{label}</span><span className={cn('font-semibold text-white', highlight && 'text-cyan-300')}>{value}</span></div>;
+}
+
+function Bar({ label, value, className }: { label: string; value: number; className: string }) {
+  return <div className="mb-3"><div className="mb-1 flex items-center justify-between text-xs text-slate-400"><span>{label}</span><span>{value.toFixed(0)}</span></div><Progress value={value} indicatorClassName={className} /></div>;
+}
+
+function BigTip({ active, text, tone = 'rose' }: { active: boolean; text: string; tone?: 'rose' | 'green' | 'amber' }) {
+  const map = {
+    rose: 'border-rose-500/40 bg-rose-500/10 text-rose-200',
+    green: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200',
+    amber: 'border-amber-500/40 bg-amber-500/10 text-amber-100',
+  };
+  return <div className={cn('rounded-2xl border px-4 py-3 text-center text-lg font-black tracking-wider opacity-40', map[tone], active && 'opacity-100 shadow-[0_0_30px_rgba(244,63,94,0.18)]')}>{text}</div>;
 }
 
 function Slider({ label, value, min, max, step, onChange }: { label: string; value: number; min: number; max: number; step: number; onChange: (value: number) => void }) {
   return (
     <label className="mb-3 block text-sm">
-      <div className="mb-1 flex justify-between"><span>{label}</span><span className="text-muted">{value.toFixed(2)}</span></div>
-      <input className="w-full accent-[#32ff87]" type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+      <div className="mb-1 flex justify-between text-slate-300"><span>{label}</span><span>{value.toFixed(3)}</span></div>
+      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-full accent-cyan-400" />
     </label>
   );
 }

@@ -1,33 +1,36 @@
 'use client';
 
 import { create } from 'zustand';
-import { quoteService } from '@/lib/services/quote-service';
-import { StockQuote } from '@/lib/types';
+import { quoteGateway } from '@/lib/services/quote-service';
+import { PricePoint, StockSearchItem } from '@/lib/types';
 
 interface QuoteState {
   query: string;
-  result: StockQuote | null;
-  recent: StockQuote[];
+  results: StockSearchItem[];
+  trending: StockSearchItem[];
+  history5d: PricePoint[];
+  history20d: PricePoint[];
   loading: boolean;
   error?: string;
   setQuery: (query: string) => void;
   search: () => Promise<void>;
-  loadRecent: () => Promise<void>;
+  loadTrending: () => Promise<void>;
+  loadHistory: (symbol: string) => Promise<void>;
 }
 
 export const useQuoteStore = create<QuoteState>((set, get) => ({
   query: '',
-  result: null,
-  recent: [],
+  results: [],
+  trending: [],
+  history5d: [],
+  history20d: [],
   loading: false,
   setQuery: (query) => set({ query }),
   search: async () => {
     set({ loading: true, error: undefined });
-    const result = await quoteService.search(get().query);
-    set({ result, loading: false, error: result ? undefined : '未找到该股票，请尝试 TSLA / NVDA / AAPL。' });
+    const results = await quoteGateway.searchStocks(get().query);
+    set({ results, loading: false, error: results.length ? undefined : '未找到匹配的 A 股，请尝试 300750、宁德时代、NDSD。' });
   },
-  loadRecent: async () => {
-    const recent = await quoteService.recent();
-    set({ recent });
-  },
+  loadTrending: async () => set({ trending: await quoteGateway.getTrendingStocks() }),
+  loadHistory: async (symbol) => set({ history5d: await quoteGateway.getHistory(symbol, '5D'), history20d: await quoteGateway.getHistory(symbol, '20D') }),
 }));
